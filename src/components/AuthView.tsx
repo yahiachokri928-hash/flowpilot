@@ -58,8 +58,8 @@ export function AuthView({
         setInfoNote(res.message);
         if (res.resetToken) {
           setResetToken(res.resetToken);
-          setMode('reset');
         }
+        setMode('reset');
       } else if (mode === 'reset') {
         const res = await apiFetch<{ ok: boolean; message: string }>('/api/auth/reset-password', {
           method: 'POST',
