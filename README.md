@@ -1,0 +1,92 @@
+# FlowPilot — AI-Assisted Visual Workflow Automation Platform
+
+FlowPilot is a full-stack SaaS workflow automation platform for designing, validating, executing, and monitoring directed automation graphs without writing code.
+
+See [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the complete system topology, security architecture, MongoDB index schema, and worker/scheduler design.
+
+## Production-Ready Stack
+
+- **Frontend:** React 19, TypeScript, Tailwind CSS v4, Recharts, Lucide Icons — responsive dashboard, mobile/tablet slide-over Node Palette and Node Inspector drawers, staged AI progress indicator with cancellation, and SVG/HTML DAG canvas.
+- **Backend API:** Node.js, Express, TypeScript (`server.ts`), Zod startup env validation (`server/env.ts`), strict CORS allowlist, CSRF verification, sliding-window rate limiters (`server/rateLimit.ts`), structured JSON logging (`server/logger.ts`).
+- **Authentication & Sessions:** `scrypt` salted password hashing, short-lived in-memory access JWTs (15 min), and rotating opaque refresh tokens in `HttpOnly` cookies with replay/reuse revocation (`server/sessions.ts`).
+- **Database:** Real MongoDB 7 driver (`server/mongo.ts`) with indexes across 11 collections and TTL expiry on reset/refresh tokens. **JSON fallback is strictly disabled when `NODE_ENV=production`.**
+- **Queue & Scheduling:** Persistent Redis + BullMQ queue and standalone worker (`server/queue.ts`, `server/worker.ts`) with exponential backoff retries and stalled-job recovery, plus `node-cron` scheduler (`server/scheduler.ts`) hydrated from database on startup.
+- **Email Delivery:** Real Nodemailer SMTP transport (`server/mailer.ts`) with retry backoff, delivery status (`queued`, `sent`, `failed`), `messageId`, error capture, and manual outbox retry (`POST /api/outbox/:id/retry`). Captures transparently to `sandbox_outbox` when `SMTP_HOST` is unset in non-production.
+- **SSRF Protection:** DNS-resolving outbound URL validation (`server/ssrf.ts`) guarding HTTP workflow nodes and integration tests against private IPs, metadata endpoints, and DNS rebinding.
+- **AI Workflow Assistant:** Server-side Gemini (`@google/genai` Interactions API) generating validated, editable draft graphs with per-node explanations. Drafts are never executed without user approval.
+
+## Local Development
+
+```bash
+npm install
+cp .env.example .env
+# Set GEMINI_API_KEY in .env to enable AI workflow generation
+npm run dev
+```
+
+Open `http://localhost:3000`. In development without `MONGODB_URI`, `REDIS_URL`, or `SMTP_HOST`, `/api/health` explicitly reports `json-dev`, `in-process`, and `sandbox_outbox` modes.
+
+## Automated Tests
+
+```bash
+npm test
+```
+
+Runs both:
+- `tests/engine.test.ts` — DAG validation, cycle detection, condition evaluator, template interpolation, SSRF IP checks, crypto primitives, and end-to-end execution with branching and retries.
+- `tests/production.test.ts` — startup env validation & production abort, JSON fallback refusal in production, rate limiter `429` + `Retry-After`, DNS rebinding SSRF checks, refresh-token rotation & reuse revocation, cron scheduler validation/hydration, SMTP delivery/retry/failure tracking, concurrent executions, and simulated restart persistence.
+
+## Production Deployment (Docker Compose)
+
+1. Generate 32+ character secrets:
+   ```bash
+   openssl rand -hex 32  # JWT_SECRET
+   openssl rand -hex 32  # CREDENTIALS_KEY
+   ```
+2. Configure `.env`:
+   ```env
+   NODE_ENV=production
+   APP_URL=https://flowpilot.yourdomain.com
+   CORS_ALLOWED_ORIGINS=https://flowpilot.yourdomain.com
+   JWT_SECRET=<generated-64-hex>
+   CREDENTIALS_KEY=<generated-64-hex>
+   GEMINI_API_KEY=<your-gemini-key>
+   MONGODB_URI=mongodb://mongo:27017/flowpilot
+   REDIS_URL=redis://redis:6379
+   SMTP_HOST=smtp.yourprovider.com
+   SMTP_PORT=587
+   SMTP_SECURE=false
+   SMTP_USER=<smtp-user>
+   SMTP_PASS=<smtp-pass>
+   SMTP_FROM="FlowPilot <no-reply@yourdomain.com>"
+   ```
+3. Launch API, dedicated worker, MongoDB, and Redis (with AOF persistence and health checks):
+   ```bash
+   docker compose up --build -d
+   ```
+4. Verify health:
+   ```bash
+   curl http://localhost:3000/api/health
+   ```
+
+## Key API Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | Liveness/readiness check (DB, queue, SMTP mode, scheduler) |
+| `POST` | `/api/auth/register` | Create org & admin user, issue access JWT + `HttpOnly` refresh cookie |
+| `POST` | `/api/auth/login` | Authenticate, issue access JWT + `HttpOnly` refresh cookie |
+| `POST` | `/api/auth/refresh` | Rotate `HttpOnly` refresh cookie and mint new access JWT |
+| `POST` | `/api/auth/logout` | Revoke refresh session and clear cookie |
+| `POST` | `/api/auth/demo` | Launch isolated single-tenant sandbox workspace |
+| `POST` | `/api/auth/forgot-password` | Generate single-use password reset token |
+| `POST` | `/api/auth/reset-password` | Reset password and revoke all active refresh sessions |
+| `GET/POST` | `/api/workflows` | List or create workflows (validates cron expressions) |
+| `PUT/DELETE` | `/api/workflows/:id` | Update/delete workflow and sync cron schedule |
+| `POST` | `/api/workflows/:id/execute` | Enqueue asynchronous DAG execution |
+| `POST` | `/api/webhooks/:orgId/:workflowId/:key` | Rate-limited public webhook trigger ingress |
+| `POST` | `/api/ai/generate-workflow` | Rate-limited Gemini draft generation (server-side) |
+| `GET` | `/api/outbox` | List email outbox entries and active `smtpMode` |
+| `POST` | `/api/outbox/:id/retry` | Manually retry an outbox email delivery |
+| `GET/POST` | `/api/integrations` | Manage AES-256-GCM encrypted integration credentials |
+| `POST` | `/api/integrations/:id/test` | Verify integration URL with DNS-resolving SSRF guard |
