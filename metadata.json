@@ -1,6 +1,0 @@
-{
-  "name": "FlowPilot",
-  "description": "AI-assisted visual workflow automation platform with a DAG execution engine, real-time monitoring, webhook triggers, and Gemini-powered draft generation.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
