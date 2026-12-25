@@ -4,6 +4,18 @@ FlowPilot is a full-stack SaaS workflow automation platform for designing, valid
 
 See [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the complete system topology, security architecture, MongoDB index schema, and worker/scheduler design.
 
+It provides account workspaces, a visual DAG workflow editor, manual and webhook execution, conditional branches, integrations, execution monitoring, email outbox/retry tools, and server-side Gemini-assisted workflow drafts.
+
+## Requirements
+
+- Node.js 20.19+ or 22.12+
+- npm (a `package-lock.json` is included)
+- Docker/Docker Compose for the production-like MongoDB/Redis deployment
+- MongoDB 7 and Redis 7 for production mode
+- Optional SMTP relay or a local SMTP sink such as Mailpit
+
+The project declares Bun 1.5.0, but npm is supported and reproducible local setup is available with `npm ci`.
+
 ## Production-Ready Stack
 
 - **Frontend:** React 19, TypeScript, Tailwind CSS v4, Recharts, Lucide Icons — responsive dashboard, mobile/tablet slide-over Node Palette and Node Inspector drawers, staged AI progress indicator with cancellation, and SVG/HTML DAG canvas.
@@ -18,13 +30,54 @@ See [`ARCHITECTURE.md`](./ARCHITECTURE.md) for the complete system topology, sec
 ## Local Development
 
 ```bash
-npm install
+npm ci
 cp .env.example .env
 # Set GEMINI_API_KEY in .env to enable AI workflow generation
 npm run dev
 ```
 
 Open `http://localhost:3000`. In development without `MONGODB_URI`, `REDIS_URL`, or `SMTP_HOST`, `/api/health` explicitly reports `json-dev`, `in-process`, and `sandbox_outbox` modes.
+
+Useful commands:
+
+```bash
+npm run lint
+npm run build
+npm test
+npm run dev
+```
+
+## Environment Variables
+
+| Variable | Purpose |
+| --- | --- |
+| `GEMINI_API_KEY` | Optional server-side Gemini workflow generation key |
+| `APP_URL` | Public application URL |
+| `PORT` | HTTP/WebSocket port (default 3000) |
+| `NODE_ENV` | `development`, `test`, or `production` |
+| `JWT_SECRET` | Access-token signing secret; required in production |
+| `CREDENTIALS_KEY` | Integration credential encryption key; required in production |
+| `MONGODB_URI` | MongoDB connection string; required in production |
+| `MONGODB_DB_NAME` | MongoDB database name |
+| `REDIS_URL` | Redis/BullMQ connection string; required in production |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated origin allowlist; required in production |
+| `SMTP_HOST` | SMTP host; unset enables sandbox email behavior in development |
+| `SMTP_PORT` | SMTP port |
+| `SMTP_SECURE` | Use implicit TLS |
+| `SMTP_USER`, `SMTP_PASS` | Optional SMTP credentials |
+| `SMTP_FROM` | Sender address |
+| `QUEUE_CONCURRENCY` | Worker concurrency |
+| `ENABLE_WORKER_IN_APP` | Run the worker in the API process |
+
+Never commit `.env`. `.env.example` contains placeholders only. Generate independent strong secrets for `JWT_SECRET` and `CREDENTIALS_KEY`.
+
+## Known Limitations / Not Fully Verified
+
+- Development local storage, in-process queue and sandbox email mode are available; MongoDB/Redis/SMTP production-like behavior must be tested against configured local or deployed services.
+- Some browser automation items were not comprehensively verified, including every responsive viewport, drag-and-drop across browsers, and all role/permission combinations.
+- Live Gemini behavior depends on a valid key and provider/network availability.
+- Live external SMTP, MongoDB/Redis production deployment, paid services and production integrations require appropriate credentials and infrastructure.
+- The existing 401/429 console events must be interpreted in context: logged-out/expired sessions and configured rate limiting are expected; other occurrences require endpoint/request-specific investigation.
 
 ## Automated Tests
 
