@@ -19,6 +19,14 @@ interface LocalQueuedJob {
   workflow: Workflow;
 }
 
+export async function enqueueAfterPersistence(
+  persist: () => Promise<void>,
+  enqueue: () => Promise<unknown>
+): Promise<void> {
+  await persist();
+  await enqueue();
+}
+
 class ExecutionQueue {
   private mode: 'bullmq' | 'in-process' = 'in-process';
   private queue: LocalQueuedJob[] = [];
@@ -146,16 +154,19 @@ class ExecutionQueue {
     const execution = createExecutionRecord(workflow, triggerType, inputPayload, triggeredBy);
 
     if (this.mode === 'bullmq' && this.bullQueue) {
-      void this.bullQueue
-        .add(
-          'run-workflow',
-          {
-            executionId: execution.id,
-            workflowId: workflow.id,
-            orgId: workflow.orgId,
-          },
-          { jobId: execution.id }
-        )
+      void enqueueAfterPersistence(
+        () => db.flushAsync(),
+        () =>
+          this.bullQueue!.add(
+            'run-workflow',
+            {
+              executionId: execution.id,
+              workflowId: workflow.id,
+              orgId: workflow.orgId,
+            },
+            { jobId: execution.id }
+          )
+      )
         .catch((err) => {
           logger.error('Failed to enqueue job into BullMQ', {
             executionId: execution.id,

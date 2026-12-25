@@ -14,6 +14,7 @@ import {
   setMailTransportForTests,
 } from '../server/mailer.ts';
 import { createRateLimiter, resetRateLimitersForTests } from '../server/rateLimit.ts';
+import { enqueueAfterPersistence } from '../server/queue.ts';
 import { isValidCronExpression, scheduler } from '../server/scheduler.ts';
 import {
   issueRefreshSession,
@@ -280,6 +281,17 @@ describe('Cron scheduler', () => {
 
     scheduler.removeWorkflowSchedule(activeWf.id);
     assert.equal(scheduler.getActiveScheduleCount(), 0);
+  });
+});
+
+describe('persistent execution queue', () => {
+  it('persists execution data before adding the BullMQ job', async () => {
+    const calls: string[] = [];
+    await enqueueAfterPersistence(
+      async () => { calls.push('persist'); },
+      async () => { calls.push('enqueue'); }
+    );
+    assert.deepEqual(calls, ['persist', 'enqueue']);
   });
 });
 
