@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, KeyRound, Loader2 } from 'lucide-react';
+import { ArrowRight, Loader2 } from 'lucide-react';
 import type { Organization, PublicUser } from '../../shared/types.ts';
 import { apiFetch, ApiError } from '../lib/api.ts';
 
@@ -26,7 +26,6 @@ export function AuthView({
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [demoBusy, setDemoBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoNote, setInfoNote] = useState<string | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
@@ -74,20 +73,6 @@ export function AuthView({
       setError(err instanceof ApiError ? err.message : 'Unable to complete request.');
     } finally {
       setBusy(false);
-    }
-  };
-
-  const handleDemoLaunch = async () => {
-    setError(null);
-    setDemoBusy(true);
-    try {
-      const res = await apiFetch<AuthSessionPayload>('/api/auth/demo', { method: 'POST' });
-      onNotify('success', 'Launched isolated sandbox workspace.');
-      onAuthenticated(res);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Unable to launch sandbox workspace.');
-    } finally {
-      setDemoBusy(false);
     }
   };
 
@@ -342,20 +327,6 @@ export function AuthView({
             </button>
           )}
 
-          <div className="mt-7 pt-6 border-t border-slate-200">
-            <button
-              type="button"
-              disabled={demoBusy}
-              onClick={handleDemoLaunch}
-              className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-white border border-slate-300 hover:border-[#1D4ED8] hover:text-[#1D4ED8] text-[#0F172A] text-sm font-medium rounded-lg transition-colors cursor-pointer"
-            >
-              {demoBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
-              <span>Launch Isolated Sandbox Workspace</span>
-            </button>
-            <p className="mt-2.5 text-xs text-slate-500 text-center">
-              Provisions a private organization with sample workflows and historical runs.
-            </p>
-          </div>
         </div>
       </div>
     </div>

@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import type {
   ActivityEvent,
   ApiKeyRecord,
@@ -31,10 +29,7 @@ export interface DatabaseSchema {
   activities: ActivityEvent[];
 }
 
-export type StorageMode = 'mongodb' | 'json-dev';
-
-const DATA_DIR = path.resolve(process.cwd(), 'data');
-const DB_PATH = path.resolve(DATA_DIR, 'flowpilot.store.json');
+export type StorageMode = 'mongodb';
 
 function emptySchema(): DatabaseSchema {
   return {
@@ -55,95 +50,32 @@ function emptySchema(): DatabaseSchema {
 class StorageRepository {
   private data: DatabaseSchema = emptySchema();
   private loaded = false;
-  private mode: StorageMode = 'json-dev';
-  private writePending = false;
-  private writeTimer: NodeJS.Timeout | null = null;
-  private customPathForTests: string | null = null;
+  private mode: StorageMode = 'mongodb';
 
   public getStorageMode(): StorageMode {
     return this.mode;
   }
 
   public isMongoActive(): boolean {
-    return this.mode === 'mongodb' && mongoAdapter.isConnected();
+    return mongoAdapter.isConnected();
   }
 
   public async initialize(env: ValidatedEnv): Promise<void> {
-    if (env.isProduction && !env.MONGODB_URI) {
-      throw new Error('Production startup aborted: MONGODB_URI is required; JSON storage fallback is disabled.');
+    if (!env.MONGODB_URI) {
+      throw new Error('MongoDB is required. Configure MONGODB_URI.');
     }
-
-    if (env.MONGODB_URI) {
-      // Connect and fail loudly if MongoDB is unreachable — no silent JSON fallback.
-      await mongoAdapter.connect(env.MONGODB_URI, env.MONGODB_DB_NAME);
-      this.data = await mongoAdapter.hydrateAll();
-      this.mode = 'mongodb';
-      this.loaded = true;
-      logger.info('Storage initialized in MongoDB mode', {
-        dbName: env.MONGODB_DB_NAME,
-        orgs: this.data.organizations.length,
-        workflows: this.data.workflows.length,
-      });
-      return;
-    }
-
-    this.mode = 'json-dev';
-    this.load();
+    await mongoAdapter.connect(env.MONGODB_URI, env.MONGODB_DB_NAME);
+    this.data = await mongoAdapter.hydrateAll();
+    this.loaded = true;
+    logger.info('Storage initialized in MongoDB mode', {
+      dbName: env.MONGODB_DB_NAME,
+      orgs: this.data.organizations.length,
+      workflows: this.data.workflows.length,
+    });
   }
 
   public load(): void {
-    if (this.loaded) return;
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('JSON file storage is disabled when NODE_ENV=production. Configure MONGODB_URI.');
-    }
-    this.loadFromDiskInternal();
-  }
-
-  public reloadFromDisk(): void {
-    if (this.mode === 'mongodb') {
-      throw new Error('reloadFromDisk is only available in json-dev mode.');
-    }
-    this.loaded = false;
-    this.loadFromDiskInternal();
-  }
-
-  public setPathForTests(filePath: string | null): void {
-    this.customPathForTests = filePath;
-  }
-
-  private resolveDbPath(): string {
-    return this.customPathForTests || DB_PATH;
-  }
-
-  private loadFromDiskInternal(): void {
-    const dbPath = this.resolveDbPath();
-    const dir = path.dirname(dbPath);
-    try {
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-      if (fs.existsSync(dbPath)) {
-        const raw = fs.readFileSync(dbPath, 'utf8');
-        const parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
-        this.data = {
-          ...emptySchema(),
-          ...parsed,
-        };
-      } else {
-        this.data = emptySchema();
-        this.flushSync();
-      }
-      this.loaded = true;
-      logger.info('Persistent JSON store initialized (dev/preview mode)', {
-        path: dbPath,
-        orgs: this.data.organizations.length,
-        workflows: this.data.workflows.length,
-      });
-    } catch (err) {
-      logger.error('Failed to load store file; starting clean', { error: String(err) });
-      this.data = emptySchema();
-      this.loaded = true;
-    }
+    if (!this.loaded) throw new Error('MongoDB storage is not initialized.');
   }
 
   public get state(): DatabaseSchema {
@@ -152,81 +84,34 @@ class StorageRepository {
   }
 
   public save(): void {
-    if (this.mode === 'mongodb') {
-      mongoAdapter.scheduleSync(() => this.data);
-      return;
-    }
-    if (this.writeTimer) return;
-    this.writePending = true;
-    this.writeTimer = setTimeout(() => {
-      this.writeTimer = null;
-      if (this.writePending) {
-        this.writePending = false;
-        this.flushSync();
-      }
-    }, 60);
-    this.writeTimer.unref?.();
+    mongoAdapter.scheduleSync(() => this.data);
   }
 
   public flushSync(): void {
-    if (this.mode === 'mongodb') {
-      void mongoAdapter.syncNow(this.data);
-      return;
-    }
-    if (this.writeTimer) {
-      clearTimeout(this.writeTimer);
-      this.writeTimer = null;
-      this.writePending = false;
-    }
-    const dbPath = this.resolveDbPath();
-    const dir = path.dirname(dbPath);
-    try {
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
-      const tmpPath = `${dbPath}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(this.data, null, 2), 'utf8');
-      fs.renameSync(tmpPath, dbPath);
-    } catch (err) {
-      logger.error('Failed to flush store file', { error: String(err) });
-    }
+    if (!mongoAdapter.isConnected()) throw new Error('MongoDB storage is unavailable.');
+    void mongoAdapter.syncNow(this.data);
   }
 
   public async flushAsync(): Promise<void> {
-    if (this.mode === 'mongodb') {
-      await mongoAdapter.syncNow(this.data);
-      return;
-    }
-    this.flushSync();
+    if (!mongoAdapter.isConnected()) throw new Error('MongoDB storage is unavailable.');
+    await mongoAdapter.syncNow(this.data);
   }
 
   public async close(): Promise<void> {
     await this.flushAsync();
-    if (this.mode === 'mongodb') {
-      await mongoAdapter.close();
-    }
+    await mongoAdapter.close();
   }
 
   public async ping(): Promise<boolean> {
-    if (this.mode === 'mongodb') {
-      return mongoAdapter.ping();
-    }
-    return this.loaded;
+    return mongoAdapter.ping();
   }
 
   public async refreshFromMongo(): Promise<void> {
-    if (this.mode === 'mongodb' && mongoAdapter.isConnected()) {
-      this.data = await mongoAdapter.hydrateAll();
-    }
+    if (!mongoAdapter.isConnected()) throw new Error('MongoDB storage is unavailable.');
+    this.data = await mongoAdapter.hydrateAll();
   }
 
   public resetForTests(): void {
-    if (this.writeTimer) {
-      clearTimeout(this.writeTimer);
-      this.writeTimer = null;
-      this.writePending = false;
-    }
-    this.mode = 'json-dev';
     this.data = emptySchema();
     this.loaded = true;
   }

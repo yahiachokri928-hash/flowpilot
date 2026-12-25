@@ -36,7 +36,7 @@ cp .env.example .env
 npm run dev
 ```
 
-Open `http://localhost:3000`. In development without `MONGODB_URI`, `REDIS_URL`, or `SMTP_HOST`, `/api/health` explicitly reports `json-dev`, `in-process`, and `sandbox_outbox` modes.
+Open `http://localhost:3000`. MongoDB is mandatory; if `MONGODB_URI` is unset or MongoDB is unreachable, startup fails. Redis is optional in development and the app may use an in-process queue.
 
 Useful commands:
 
@@ -57,7 +57,7 @@ npm run dev
 | `NODE_ENV` | `development`, `test`, or `production` |
 | `JWT_SECRET` | Access-token signing secret; required in production |
 | `CREDENTIALS_KEY` | Integration credential encryption key; required in production |
-| `MONGODB_URI` | MongoDB connection string; required in production |
+| `MONGODB_URI` | MongoDB connection string; required for every environment |
 | `MONGODB_DB_NAME` | MongoDB database name |
 | `REDIS_URL` | Redis/BullMQ connection string; required in production |
 | `CORS_ALLOWED_ORIGINS` | Comma-separated origin allowlist; required in production |
@@ -71,9 +71,23 @@ npm run dev
 
 Never commit `.env`. `.env.example` contains placeholders only. Generate independent strong secrets for `JWT_SECRET` and `CREDENTIALS_KEY`.
 
+## Local Permanent MongoDB
+
+MongoDB is the only supported storage backend. A local Docker MongoDB container can use a named volume and bind to localhost:
+
+```bash
+docker volume create flowpilot_mongo_data
+docker run -d --name flowpilot-local-mongo \
+  -p 127.0.0.1:27019:27017 \
+  -v flowpilot_mongo_data:/data/db \
+  mongo:7
+```
+
+Use `MONGODB_URI=mongodb://127.0.0.1:27019/flowpilot` and `MONGODB_DB_NAME=flowpilot` locally. The container should not be published outside localhost.
+
 ## Known Limitations / Not Fully Verified
 
-- Development local storage, in-process queue and sandbox email mode are available; MongoDB/Redis/SMTP production-like behavior must be tested against configured local or deployed services.
+- Development in-process queue and optional sandbox email mode are available; MongoDB is always required.
 - Some browser automation items were not comprehensively verified, including every responsive viewport, drag-and-drop across browsers, and all role/permission combinations.
 - Live Gemini behavior depends on a valid key and provider/network availability.
 - Live external SMTP, MongoDB/Redis production deployment, paid services and production integrations require appropriate credentials and infrastructure.
@@ -131,7 +145,6 @@ Runs both:
 | `POST` | `/api/auth/login` | Authenticate, issue access JWT + `HttpOnly` refresh cookie |
 | `POST` | `/api/auth/refresh` | Rotate `HttpOnly` refresh cookie and mint new access JWT |
 | `POST` | `/api/auth/logout` | Revoke refresh session and clear cookie |
-| `POST` | `/api/auth/demo` | Launch isolated single-tenant sandbox workspace |
 | `POST` | `/api/auth/forgot-password` | Generate single-use password reset token |
 | `POST` | `/api/auth/reset-password` | Reset password and revoke all active refresh sessions |
 | `GET/POST` | `/api/workflows` | List or create workflows (validates cron expressions) |

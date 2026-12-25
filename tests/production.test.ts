@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import type { UserRecord, Workflow } from '../shared/types.ts';
 import { hashPassword } from '../server/crypto.ts';
@@ -25,11 +22,6 @@ import {
 } from '../server/sessions.ts';
 import { validateOutboundUrlWithDns } from '../server/ssrf.ts';
 import { db } from '../server/storage.ts';
-
-function makeTempStorePath(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flowpilot-test-'));
-  return path.join(dir, 'flowpilot.store.json');
-}
 
 function makeTestUser(orgId = 'org_prodtest'): UserRecord {
   return {
@@ -124,25 +116,11 @@ describe('Environment validation', () => {
     assert.deepEqual(cfg.CORS_ALLOWED_ORIGINS, ['https://app.example.com']);
   });
 
-  it('refuses JSON file storage load when NODE_ENV=production', async () => {
-    db.resetForTests();
-    process.env.NODE_ENV = 'production';
-    await assert.rejects(
-      () =>
-        db.initialize({
-          NODE_ENV: 'production',
-          isProduction: true,
-          PORT: 3000,
-          MONGODB_DB_NAME: 'flowpilot',
-          CORS_ALLOWED_ORIGINS: ['https://app.example.com'],
-          SMTP_PORT: 587,
-          SMTP_SECURE: false,
-          SMTP_FROM: 'no-reply@example.com',
-          QUEUE_CONCURRENCY: 4,
-          ENABLE_WORKER_IN_APP: true,
-        }),
-      /JSON storage fallback is disabled/
-    );
+  it('requires MongoDB URI outside JSON fallback', () => {
+    resetEnvCacheForTests();
+    process.env.NODE_ENV = 'development';
+    delete process.env.MONGODB_URI;
+    assert.throws(() => loadAndValidateEnv(), /MONGODB_URI|required/i);
   });
 });
 
@@ -444,29 +422,31 @@ describe('Concurrent executions & simulated restart persistence', () => {
     }
   });
 
-  it('persists workflows, users, and executions across simulated server restart', () => {
-    const tempPath = makeTempStorePath();
-    db.setPathForTests(tempPath);
-    try {
-      db.resetForTests();
-      const user = makeTestUser('org_persist');
-      const wf = makeSimpleWorkflow({ orgId: 'org_persist', name: 'Restart Surviver' });
-      db.state.users.push(user);
-      db.state.workflows.push(wf);
-      db.flushSync();
-
-      // Simulate restart by wiping memory state and reloading from disk
-      db.resetForTests();
-      assert.equal(db.state.workflows.length, 0);
-
-      db.reloadFromDisk();
-      assert.equal(db.state.workflows.length, 1);
-      assert.equal(db.state.workflows[0].name, 'Restart Surviver');
-      assert.equal(db.state.users.length, 1);
-      assert.equal(db.state.users[0].email, 'op@flowpilot.test');
-    } finally {
-      db.setPathForTests(null);
-      fs.rmSync(path.dirname(tempPath), { recursive: true, force: true });
-    }
+  it('persists workflows, users, and executions in the separate test database', async () => {
+    await db.initialize({
+      NODE_ENV: 'test',
+      isProduction: false,
+      PORT: 3000,
+      MONGODB_URI: process.env.MONGODB_URI || 'mongodb://127.0.0.1:27019/flowpilot_test',
+      MONGODB_DB_NAME: 'flowpilot_test',
+      CORS_ALLOWED_ORIGINS: [],
+      SMTP_PORT: 587,
+      SMTP_SECURE: false,
+      SMTP_FROM: 'no-reply@example.com',
+      QUEUE_CONCURRENCY: 4,
+      ENABLE_WORKER_IN_APP: true,
+    });
+    db.resetForTests();
+    const user = makeTestUser('org_persist');
+    const wf = makeSimpleWorkflow({ orgId: 'org_persist', name: 'Restart Surviver' });
+    db.state.users.push(user);
+    db.state.workflows.push(wf);
+    await db.flushAsync();
+    await db.refreshFromMongo();
+    assert.equal(db.state.workflows.length, 1);
+    assert.equal(db.state.workflows[0].name, 'Restart Surviver');
+    assert.equal(db.state.users.length, 1);
+    assert.equal(db.state.users[0].email, 'op@flowpilot.test');
+    await db.close();
   });
 });

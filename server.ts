@@ -36,7 +36,6 @@ import { getSmtpMode, retryOutboxEmail, schedulePasswordResetEmail } from './ser
 import { executionQueue } from './server/queue.ts';
 import { createRateLimiter } from './server/rateLimit.ts';
 import { isValidCronExpression, scheduler } from './server/scheduler.ts';
-import { seedOrganizationWorkspace } from './server/seed.ts';
 import {
   REFRESH_COOKIE_NAME,
   REFRESH_TTL_MS,
@@ -451,8 +450,6 @@ app.post('/api/auth/register', authStrictLimiter, (req, res) => {
   };
   db.state.users.push(user);
 
-  // Seed realistic starter workflows & runs scoped strictly to this new org
-  seedOrganizationWorkspace(orgId, user.id, user.name);
   recordActivity(orgId, user.name, 'Created workspace', orgName, 'auth');
   db.save();
 
@@ -482,47 +479,6 @@ app.post('/api/auth/login', authLimiter, (req, res) => {
   const refresh = issueRefreshSession(user);
   setRefreshCookie(req, res, refresh.rawToken);
   res.json({ token, user: toPublicUser(user), organization: org });
-});
-
-// Provisions an isolated single-tenant demo workspace (no shared credentials or cross-tenant access)
-app.post('/api/auth/demo', authLimiter, (req, res) => {
-  const now = new Date().toISOString();
-  const orgId = randomId('org');
-  const orgName = 'Northstar Systems (Sandbox)';
-
-  db.state.organizations.push({
-    id: orgId,
-    name: orgName,
-    slug: `sandbox-${orgId.slice(-6)}`,
-    plan: 'Enterprise',
-    isDemo: true,
-    createdAt: now,
-  });
-
-  const user: UserRecord = {
-    id: randomId('usr'),
-    orgId,
-    name: 'Elena Vance',
-    email: `demo-${orgId.slice(-6)}@flowpilot.sandbox`,
-    passwordHash: hashPassword(crypto.randomBytes(24).toString('hex')),
-    role: 'admin',
-    jobTitle: 'Automation Architect',
-    preferences: {
-      emailOnFailure: true,
-      compactTables: false,
-      timezone: 'UTC',
-    },
-    createdAt: now,
-  };
-  db.state.users.push(user);
-  seedOrganizationWorkspace(orgId, user.id, user.name);
-  db.save();
-
-  const token = signJwt({ sub: user.id, orgId, email: user.email, role: user.role });
-  const refresh = issueRefreshSession(user);
-  setRefreshCookie(req, res, refresh.rawToken);
-  const org = db.state.organizations.find((o) => o.id === orgId)!;
-  res.status(201).json({ token, user: toPublicUser(user), organization: org });
 });
 
 // Rotating HttpOnly refresh-token exchange (with CSRF protection & reuse detection)

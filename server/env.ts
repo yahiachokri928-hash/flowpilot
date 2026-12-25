@@ -76,8 +76,8 @@ export function loadAndValidateEnv(): ValidatedEnv {
     if (!raw.CREDENTIALS_KEY || raw.CREDENTIALS_KEY.trim().length < 32) {
       missing.push('CREDENTIALS_KEY (must be at least 32 characters)');
     }
-    if (!raw.MONGODB_URI || raw.MONGODB_URI.trim().length === 0) {
-      missing.push('MONGODB_URI (MongoDB is required in production; JSON fallback is disabled)');
+    if (!raw.MONGODB_URI) {
+      missing.push('MONGODB_URI');
     }
     if (!raw.REDIS_URL || raw.REDIS_URL.trim().length === 0) {
       missing.push('REDIS_URL (Redis/BullMQ is required in production)');
@@ -90,7 +90,7 @@ export function loadAndValidateEnv(): ValidatedEnv {
     }
   } else {
     if (!raw.MONGODB_URI) {
-      logger.warn('MONGODB_URI not set; running with local persistent JSON store (development/preview mode only).');
+      throw new Error('MongoDB is required. Configure MONGODB_URI.');
     }
     if (!raw.REDIS_URL) {
       logger.warn('REDIS_URL not set; running with in-process worker queue (development/preview mode only).');
@@ -108,7 +108,7 @@ export function loadAndValidateEnv(): ValidatedEnv {
     GEMINI_API_KEY: raw.GEMINI_API_KEY?.trim() || undefined,
     JWT_SECRET: raw.JWT_SECRET?.trim() || undefined,
     CREDENTIALS_KEY: raw.CREDENTIALS_KEY?.trim() || undefined,
-    MONGODB_URI: raw.MONGODB_URI?.trim() || undefined,
+    MONGODB_URI: raw.MONGODB_URI?.trim(),
     MONGODB_DB_NAME: raw.MONGODB_DB_NAME.trim() || 'flowpilot',
     REDIS_URL: raw.REDIS_URL?.trim() || undefined,
     CORS_ALLOWED_ORIGINS: corsOrigins,

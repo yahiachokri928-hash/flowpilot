@@ -41,11 +41,11 @@
 
 When `NODE_ENV=production`:
 - `server/env.ts` aborts startup unless `JWT_SECRET` (>= 32 chars), `CREDENTIALS_KEY` (>= 32 chars), `MONGODB_URI`, `REDIS_URL`, and `CORS_ALLOWED_ORIGINS` are set.
-- `server/storage.ts` refuses to fall back to `data/flowpilot.store.json`. MongoDB connectivity errors abort startup immediately.
+- `server/storage.ts` requires MongoDB. MongoDB connectivity errors abort startup immediately.
 - `server/queue.ts` requires `REDIS_URL` and initializes persistent BullMQ queues with exponential backoff and stalled-job recovery.
 
-In `development` / preview mode (when external daemons are absent):
-- Storage explicitly reports `storageMode: "json-dev"` via `/api/health`.
+In `development` / preview mode:
+- MongoDB is required; JSON file storage is not available.
 - Queue explicitly reports `queue.mode: "in-process"` via `/api/health`.
 - Mailer explicitly reports `smtpMode: "sandbox_outbox"` when `SMTP_HOST` is unset.
 
