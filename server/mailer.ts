@@ -209,7 +209,7 @@ export function schedulePasswordResetEmail(
 ): void {
   setTimeout(() => {
     void deliverPasswordResetEmail(input).catch(onError);
-  }, 1000);
+  }, 0);
 }
 
 export async function retryOutboxEmail(entry: EmailOutboxEntry, maxRetries = 1): Promise<EmailSendResult> {
