@@ -32,7 +32,7 @@ import {
 import { validateWorkflowGraph } from './server/engine.ts';
 import { loadAndValidateEnv, type ValidatedEnv } from './server/env.ts';
 import { logger } from './server/logger.ts';
-import { getSmtpMode, retryOutboxEmail } from './server/mailer.ts';
+import { deliverPasswordResetEmail, getSmtpMode, retryOutboxEmail } from './server/mailer.ts';
 import { executionQueue } from './server/queue.ts';
 import { createRateLimiter } from './server/rateLimit.ts';
 import { isValidCronExpression, scheduler } from './server/scheduler.ts';
@@ -564,7 +564,7 @@ app.post('/api/auth/logout', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/auth/forgot-password', authStrictLimiter, (req, res) => {
+app.post('/api/auth/forgot-password', authStrictLimiter, async (req, res) => {
   const parsed = z.object({ email: z.string().trim().email() }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: 'Enter a valid email address.' });
@@ -588,6 +588,19 @@ app.post('/api/auth/forgot-password', authStrictLimiter, (req, res) => {
     db.save();
     previewToken = rawToken;
     logger.info('Password reset requested', { userId: user.id });
+    if (process.env.SMTP_HOST) {
+      try {
+        await deliverPasswordResetEmail({
+          orgId: user.orgId,
+          to: user.email,
+          token: rawToken,
+          appUrl: env.APP_URL,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.warn('Password reset email delivery failed', { userId: user.id, error: msg });
+      }
+    }
   }
 
   res.json({

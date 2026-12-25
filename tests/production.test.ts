@@ -8,6 +8,7 @@ import { hashPassword } from '../server/crypto.ts';
 import { runWorkflowExecution, createExecutionRecord } from '../server/engine.ts';
 import { loadAndValidateEnv, resetEnvCacheForTests } from '../server/env.ts';
 import {
+  deliverPasswordResetEmail,
   deliverWorkflowEmail,
   retryOutboxEmail,
   setMailTransportForTests,
@@ -288,6 +289,30 @@ describe('SMTP mailer & retry tracking', () => {
     setMailTransportForTests(null);
   });
   afterEach(() => setMailTransportForTests(null));
+
+  it('delivers password reset email text without exposing the token through an outbox result', async () => {
+    let sentOptions: { to?: string; subject?: string; text?: string } | undefined;
+    setMailTransportForTests({
+      sendMail: async (options) => {
+        sentOptions = options;
+        return { messageId: '<reset-42@smtp.example>' };
+      },
+    });
+
+    const token = 'reset-token-test-123456';
+    const { entry, sent } = await deliverPasswordResetEmail({
+      orgId: 'org_reset',
+      to: 'browser.local@local.test',
+      token,
+      appUrl: 'http://localhost:3000',
+    });
+
+    assert.equal(sent, true);
+    assert.equal(entry.deliveryStatus, 'sent');
+    assert.equal(sentOptions?.to, 'browser.local@local.test');
+    assert.equal(sentOptions?.subject, 'Reset your FlowPilot password');
+    assert.match(sentOptions?.text || '', /reset-token-test-123456/);
+  });
 
   it('records sandbox outbox entries when SMTP is unconfigured', async () => {
     const { entry, sent } = await deliverWorkflowEmail({

@@ -186,6 +186,23 @@ export async function deliverWorkflowEmail(input: EmailInput): Promise<EmailSend
   return { entry, sent };
 }
 
+export async function deliverPasswordResetEmail(input: {
+  orgId: string;
+  to: string;
+  token: string;
+  appUrl?: string;
+}): Promise<EmailSendResult> {
+  const appUrl = (input.appUrl || 'http://localhost:3000').replace(/\/$/, '');
+  return deliverWorkflowEmail({
+    orgId: input.orgId,
+    workflowId: 'password-reset',
+    executionId: 'password-reset',
+    to: input.to,
+    subject: 'Reset your FlowPilot password',
+    body: `A password reset was requested for your FlowPilot account.\n\nOpen ${appUrl}, choose "Forgot password?", then paste this recovery token:\n\n${input.token}\n\nThis token expires in 30 minutes. If you did not request this, ignore this email.`,
+  });
+}
+
 export async function retryOutboxEmail(entry: EmailOutboxEntry, maxRetries = 1): Promise<EmailSendResult> {
   entry.deliveryStatus = 'queued';
   db.save();
