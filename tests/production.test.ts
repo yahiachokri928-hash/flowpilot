@@ -11,6 +11,7 @@ import {
   deliverPasswordResetEmail,
   deliverWorkflowEmail,
   retryOutboxEmail,
+  schedulePasswordResetEmail,
   setMailTransportForTests,
 } from '../server/mailer.ts';
 import { createRateLimiter, resetRateLimitersForTests } from '../server/rateLimit.ts';
@@ -301,6 +302,25 @@ describe('SMTP mailer & retry tracking', () => {
     setMailTransportForTests(null);
   });
   afterEach(() => setMailTransportForTests(null));
+
+  it('schedules password reset delivery without waiting for SMTP', async () => {
+    setMailTransportForTests({
+      sendMail: () => new Promise((resolve) => {
+        setTimeout(() => resolve({ messageId: '<reset-delayed@example>' }), 100);
+      }),
+    });
+
+    const started = Date.now();
+    schedulePasswordResetEmail({
+      orgId: 'org_reset',
+      to: 'browser.local@local.test',
+      token: 'reset-token-test-123456',
+      appUrl: 'http://localhost:3000',
+    }, () => assert.fail('unexpected reset delivery error'));
+
+    assert.ok(Date.now() - started < 50);
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  });
 
   it('delivers password reset email text without exposing the token through an outbox result', async () => {
     let sentOptions: { to?: string; subject?: string; text?: string } | undefined;

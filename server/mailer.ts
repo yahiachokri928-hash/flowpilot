@@ -203,6 +203,15 @@ export async function deliverPasswordResetEmail(input: {
   });
 }
 
+export function schedulePasswordResetEmail(
+  input: Parameters<typeof deliverPasswordResetEmail>[0],
+  onError: (error: unknown) => void
+): void {
+  setTimeout(() => {
+    void deliverPasswordResetEmail(input).catch(onError);
+  }, 1000);
+}
+
 export async function retryOutboxEmail(entry: EmailOutboxEntry, maxRetries = 1): Promise<EmailSendResult> {
   entry.deliveryStatus = 'queued';
   db.save();
